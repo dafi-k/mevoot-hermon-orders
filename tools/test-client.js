@@ -56,7 +56,7 @@ async function run(browser, width) {
   await page.fill('#f-phone', '052-1234567');
   await page.fill('#f-email', 'test@example.com');
   await page.fill('#f-address', 'הרחוב 1, מסעדה');
-  await page.click('.day[data-v="2.12.26"]');
+  await page.click('.day[data-v="16.12.26"]');
   await shot(page, `${width}-1-register`, true);
   await layoutChecks(page, `${W} רישום`);
   await page.click('#toGuide');

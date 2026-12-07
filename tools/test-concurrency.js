@@ -13,7 +13,7 @@ const stockOf = async () => { const j = await (await fetch(API + '?action=catalo
   const results = await Promise.all(Array.from({ length: N }, (_, i) => {
     const body = { action: 'submitOrder', testCode: code, overOk: true,
       customer: { zimmer: `בדיקת מקביליות ${i + 1}`, town: 'בדיקה', contact: 'בדיקה אוטומטית', phone: '05399000' + String(i + 1).padStart(2, '0'),
-        email: 'concurrency-test@example.com', address: 'כתובת בדיקה 1', day: '1.12.26' },
+        email: 'concurrency-test@example.com', address: 'כתובת בדיקה 1', day: '15.12.26' },
       lines: [{ type: 'item', id, qty: 1 }] };
     const s = Date.now();
     return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })

@@ -5,7 +5,7 @@ const { makeEnv } = require('./mock-gas');
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 
-const cust = (phone = '0521111111') => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '2.12.26' });
+const cust = (phone = '0521111111') => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '16.12.26' });
 const col = (sh, name) => sh.data[0].indexOf(name);
 const cell = (sh, id, name) => { const r = sh.data.find(r => r[0] === id); return r ? r[col(sh, name)] : undefined; };
 const setSetting = (env, k, v) => env.ctx.setSetting_(k, v);
@@ -152,7 +152,7 @@ const o1 = AP({ action: 'submitOrder', testCode: AC, overOk: true, customer: cus
   lines: [{ type: 'item', id: 'DC1', qty: 3 }, { type: 'table', leg: 'LG-LP3', top: 'TOP-P2', qty: 2 }, { type: 'item', id: 'OD5', qty: 1 }] });
 ok(o1.ok && rem('DC1') === 9 && rem('LG-LP3') === 9 && rem('TOP-P2') === 5, 'הזמנה הורידה מלאי (DC1 12→9, LP3 11→9, P2 7→5)');
 let d = AP({ action: 'adminData', token: TK });
-ok(d.ok && d.products.length === 160 && d.orders.length === 1 && d.orders[0].items.length === 4, 'נתוני ניהול: 160 מוצרים, הזמנה אחת עם 4 שורות');
+ok(d.ok && d.products.length === 164 && d.orders.length === 1 && d.orders[0].items.length === 4, 'נתוני ניהול: 164 מוצרים, הזמנה אחת עם 4 שורות');
 const pDC1 = d.products.find(p => p.id === 'DC1');
 ok(pDC1.initial === 12 && pDC1.ordered === 3 && pDC1.remaining === 9 && !pDC1.mismatch, 'מלאי DC1: התחלתי 12, הוזמן 3, יתרה 9, עקבי');
 ok(d.products.find(p => p.id === 'OD5').ordered === 1 && d.products.find(p => p.id === 'OD5').remaining === null, 'ריהוט חוץ: נספר כהוזמן, בלי יתרה');

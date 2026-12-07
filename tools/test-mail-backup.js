@@ -9,7 +9,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const col = (sh, n) => sh.data[0].indexOf(n);
 const cell = (sh, id, n) => { const r = sh.data.find(r => r[0] === id); return r ? r[col(sh, n)] : undefined; };
 const setCell = (sh, id, n, v) => { sh.data.find(r => r[0] === id)[col(sh, n)] = v; };
-const cust = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '1.12.26' });
+const cust = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '15.12.26' });
 const TABLE = { type: 'table', leg: 'LG-LP2', top: 'TOP-P8', qty: 1 };
 
 // zip מדומה -> קובץ xlsx אמיתי -> ExcelJS

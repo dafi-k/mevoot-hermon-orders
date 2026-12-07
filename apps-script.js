@@ -47,7 +47,7 @@ var DEFAULT_SETTINGS = [
 
 var HEADER_COLOR = '#5C6B3A'; // ירוק זית
 var TZ = 'Asia/Jerusalem';
-var DAYS = ['1.12.26', '2.12.26', '3.12.26'];
+var DAYS = ['15.12.26', '16.12.26', '17.12.26']; // ימי האולם (עודכן 7.12.26, במקום 1-3.12). הזמנות קיימות עם התאריכים הישנים נשארות כמו שהן
 var ST = { NEW: 'חדשה', APPROVED: 'אושרה', SUPPLIED: 'סופקה', CANCELLED: 'בוטלה' };
 var MAIL = { PENDING: 'ממתין', SENT: 'נשלח', FAILED: 'לא נשלח' };
 // כתובת האתר הציבורי - ממנה נלקחות תמונות מוקטנות (pic/thumbs) למייל ול-Excel שנבנה בשרת

@@ -12,7 +12,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++
 const col = (sh, n) => sh.data[0].indexOf(n);
 const cell = (sh, id, n) => { const r = sh.data.find(r => r[0] === id); return r ? r[col(sh, n)] : undefined; };
 
-const CUST = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות לוי', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '2.12.26' });
+const CUST = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות לוי', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '16.12.26' });
 
 // פותח דף עם שרת מדומה. hooks.beforePost(body) יכול להחזיר 'abort' / 'abort-after' כדי לדמות ניתוק
 async function openPage(browser, env, { test = true, cart, phone = '0521111111', hooks = {}, width = 390 } = {}) {

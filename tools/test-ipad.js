@@ -12,7 +12,7 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const col = (sh, n) => sh.data[0].indexOf(n);
 const cell = (sh, id, n) => { const r = sh.data.find(r => r[0] === id); return r ? r[col(sh, n)] : undefined; };
-const CUST = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות לוי', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '2.12.26' });
+const CUST = phone => ({ zimmer: 'צימר הגפן', town: 'מסעדה', contact: 'רות לוי', phone, email: 'ruth@example.com', address: 'הגפן 3, מסעדה', day: '16.12.26' });
 const CART = () => [
   { lid: 11, type: 'item', id: 'CH-P1', qty: 2 },
   { lid: 12, type: 'table', leg: 'LG-LP2', top: 'TOP-P8', qty: 1 },
@@ -77,7 +77,10 @@ const orderOf = (env, phone) => { const r = env.sheets['הזמנות'].data.find
 
   // ===== 1. שחזור התקלה בגרסה הקודמת של האתר
   console.log('--- הגרסה הקודמת (לפני התיקון) באייפד');
-  fs.writeFileSync(path.join(ROOT, '_ipad_old.html'), execSync('git show fd76c2b:index.html', { cwd: ROOT }));
+  // תאריכי האולם הוחלפו (1-3.12 -> 15-17.12): מעדכנים גם בגרסה הישנה, כדי שהשרת יקבל את ההזמנה והתקלה עצמה תשוחזר
+  const oldHtml = execSync('git show fd76c2b:index.html', { cwd: ROOT }).toString()
+    .replace(/\b([123])\.12\.26\b/g, (m, d) => (Number(d) + 14) + '.12.26');
+  fs.writeFileSync(path.join(ROOT, '_ipad_old.html'), oldHtml);
   try {
     const env = newEnv();
     const { ctx, page, log } = await openIpad(browser, env, { file: '_ipad_old.html', phone: '0521000001' });

@@ -9,7 +9,7 @@ let fails = 0;
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const col = (sh, n) => sh.data[0].indexOf(n);
 const cell = (sh, id, n) => { const r = sh.data.find(r => r[0] === id); return r ? r[col(sh, n)] : undefined; };
-const cust = (phone, zimmer) => ({ zimmer, town: 'מסעדה', contact: 'רות', phone, email: 'r@example.com', address: 'הגפן 3, מסעדה', day: '1.12.26' });
+const cust = (phone, zimmer) => ({ zimmer, town: 'מסעדה', contact: 'רות', phone, email: 'r@example.com', address: 'הגפן 3, מסעדה', day: '15.12.26' });
 
 (async () => {
   // הכנת נתונים: 3 הזמנות (אחת בדיקה), אחת עם מייל שנכשל
