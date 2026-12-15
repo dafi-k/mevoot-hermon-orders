@@ -3,23 +3,34 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const SRC_PATH = path.join(__dirname, '..', 'apps-script.js');
 const snapshot = require('../data/catalog-snapshot.json').products;
 
+// opts.src = קוד שרת אחר (למשל גרסה קודמת מ-git) להשוואה
 function makeEnv(opts = {}) {
   // ---------- גיליון מדומה ----------
   const sheets = {};
+  // כמו בגיליון אמיתי: גרש בהתחלה = טקסט. בלי גרש, טקסט חופשי שנראה כמו מספר/תאריך/נוסחה מומר
+  const store = (name, v) => {
+    if (typeof v !== 'string') return v;
+    if (v[0] === "'") return v.slice(1);
+    if (name !== 'פריטים ידניים') return v;
+    if (v[0] === '=') return '#ERROR!';
+    if (/^\d+$/.test(v)) return Number(v);
+    if (/^\d{1,2}-\d{1,2}$/.test(v)) return new Date(2026, 0, 1);
+    return v;
+  };
   const mkSheet = name => {
     const data = [];
     const sh = {
       name, data,
       getLastRow: () => data.length,
       getLastColumn: () => Math.max(0, ...data.map(r => r.length)),
-      getMaxRows: () => 1000,
+      getMaxRows: () => 1000, getMaxColumns: () => 26, insertColumnAfter() {},
       getDataRange: () => ({ getValues: () => data.map(r => r.slice()) }),
       getRange: (a, b, c, d) => {
         if (typeof a === 'string') return { setNumberFormat() { return this; }, setFormula(f) { sh.formula = f; return this; } };
         const r0 = a - 1, c0 = b - 1, nr = c || 1, nc = d || 1;
         return {
-          setValues(v) { for (let i = 0; i < nr; i++) { data[r0 + i] = data[r0 + i] || []; for (let j = 0; j < nc; j++) data[r0 + i][c0 + j] = v[i][j]; } return this; },
-          setValue(v) { data[r0] = data[r0] || []; data[r0][c0] = v; return this; },
+          setValues(v) { for (let i = 0; i < nr; i++) { data[r0 + i] = data[r0 + i] || []; for (let j = 0; j < nc; j++) data[r0 + i][c0 + j] = store(name, v[i][j]); } return this; },
+          setValue(v) { data[r0] = data[r0] || []; data[r0][c0] = store(name, v); return this; },
           getValues() { const o = []; for (let i = 0; i < nr; i++) { o.push([]); for (let j = 0; j < nc; j++) o[i].push((data[r0 + i] || [])[c0 + j] ?? ''); } return o; },
           setNumberFormat() { return this; }, setBackground() { return this; }, setFontColor() { return this; }, setFontWeight() { return this; }
         };
@@ -98,7 +109,7 @@ function makeEnv(opts = {}) {
     console
   };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(SRC_PATH, "utf8"), ctx);
+  vm.runInContext(opts.src || fs.readFileSync(SRC_PATH, "utf8"), ctx);
   ctx.setupSheet();
   return { ctx, sheets, mails, files, fetches, triggers, cache, setLockBusy: v => { lockBusy = v; }, props };
 }

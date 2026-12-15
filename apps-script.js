@@ -10,6 +10,8 @@
  *
  * עקרונות:
  * - מהאתר מתקבלים רק מזהים וכמויות. מחירים, סה"כ וחריגה מחושבים כאן, לפי הגיליון בלבד.
+ *   חריג יחיד: "פריט ידני" (שאינו בקטלוג) - המחיר מגיע מהאתר, וחובה לציין את שם איש הצוות שהזין אותו.
+ * - פריטים ידניים נשמרים בלשונית "פריטים ידניים" בלבד, ולא נוגעים במלאי או ביומן התנועות.
  * - בדיקת המלאי וכתיבת ההזמנה נעשות בתוך LockService, כך ששני לקוחות לא יקבלו את אותה יחידה אחרונה.
  * - אם חסר מלאי - שום דבר לא נכתב.
  * - כשל במייל לא מבטל הזמנה. הסטטוס נרשם בעמודה "סטטוס מייל".
@@ -23,7 +25,8 @@ var SH = {
   MOVES:     'תנועות מלאי',
   SETTINGS:  'הגדרות',
   TOTALS:    'ריכוז כמויות',
-  BY_ZIMMER: 'סיכום לפי צימר'
+  BY_ZIMMER: 'סיכום לפי צימר',
+  MANUAL:    'פריטים ידניים'
 };
 
 var HEADERS = {};
@@ -32,7 +35,9 @@ HEADERS[SH.PRODUCTS] = ['מזהה', 'קטגוריה', 'שם קטגוריה', 'ק
 HEADERS[SH.ORDERS] = ['מספר הזמנה', 'תאריך', 'שם הצימר', 'ישוב', 'איש קשר', 'טלפון', 'מייל', 'כתובת לאספקה',
   'יום הגעה לאולם', 'סה"כ', 'תקציב', 'חריגה', 'אישור חריגה', 'סטטוס', 'סטטוס מייל', 'קובץ Excel', 'הערות צוות'];
 HEADERS[SH.ITEMS] = ['מספר הזמנה', 'תאריך', 'שם הצימר', 'מזהה', 'קוד', 'מק"ט', 'שם', 'צבע', 'פירוט', 'כמות',
-  'מחיר יחידה', 'סה"כ שורה', 'סטטוס הזמנה'];
+  'מחיר יחידה', 'סה"כ שורה', 'סטטוס הזמנה', 'הערה']; // עמודות חדשות רק בסוף - הנוסחאות תלויות בסדר
+HEADERS[SH.MANUAL] = ['מספר הזמנה', 'תאריך ושעה', 'שם הצימר', 'מק"ט', 'תיאור', 'מחיר ליחידה', 'כמות', 'סה"כ שורה',
+  'סטטוס הזמנה', 'הערה', 'איש צוות'];
 HEADERS[SH.MOVES] = ['תאריך', 'מי', 'מזהה', 'מק"ט', 'שינוי', 'יתרה אחרי', 'סוג', 'הפניה', 'הערה'];
 
 var DEFAULT_SETTINGS = [
@@ -73,6 +78,7 @@ function setupSheet() {
     var di = HEADERS[name].indexOf('תאריך');
     if (di >= 0) sh.getRange(2, di + 1, sh.getMaxRows() - 1, 1).setNumberFormat(DATE_FMT);
   });
+  ensureManualSheet_(ss);
   setupSummaryTabs_(ss);
   // טלפון ומספר הזמנה כטקסט (שלא ייעלם האפס בהתחלה)
   var o = ss.getSheetByName(SH.ORDERS);
@@ -103,6 +109,34 @@ function setupSheet() {
   Logger.log('נמעני צוות: ' + (s['נמעני מייל צוות'] || '(ריק - צריך למלא בלשונית הגדרות)'));
 }
 
+// להריץ פעם אחת מהעורך: מוסיף רק את מה שחדש לפריטים ידניים והערות (לשונית ועמודת "הערה").
+// לא נוגע בהזמנות, במלאי, בנוסחאות או ב"קוד בדיקה". בטוח להריץ שוב, גם בזמן שהאתר פעיל.
+function setupManualItems() {
+  var res = withLock_(function () {
+    var ss = ss_();
+    ensureManualSheet_(ss);
+    ensureNoteColumn_(ss.getSheetByName(SH.ITEMS));
+    return { ok: true };
+  });
+  if (!res.ok) throw new Error(res.error);
+  Logger.log('מוכן: לשונית "' + SH.MANUAL + '", עמודת "הערה" בלשונית "' + SH.ITEMS + '".');
+}
+
+function ensureManualSheet_(ss) {
+  var sh = ss.getSheetByName(SH.MANUAL);
+  if (!sh) {
+    sh = ss.insertSheet(SH.MANUAL);
+    sh.getRange(1, 1, 1, HEADERS[SH.MANUAL].length).setValues([HEADERS[SH.MANUAL]]);
+    styleSheet_(sh);
+  } else ensureHeaders_(sh, HEADERS[SH.MANUAL]);
+  return sh;
+}
+
+function ensureNoteColumn_(sh) {
+  ensureHeaders_(sh, HEADERS[SH.ITEMS]);
+  styleSheet_(sh);
+}
+
 // לשוניות מחושבות (נוסחאות QUERY) - בלי הזמנות שבוטלו ובלי הזמנות בדיקה. לא לערוך ידנית.
 function setupSummaryTabs_(ss) {
   var totals = ss.getSheetByName(SH.TOTALS) || ss.insertSheet(SH.TOTALS);
@@ -123,7 +157,10 @@ function ensureHeaders_(sh, headers) {
   var lc = Math.max(sh.getLastColumn(), 1);
   var cur = sh.getRange(1, 1, 1, lc).getValues()[0].map(function (h) { return String(h).trim(); });
   headers.forEach(function (h) {
-    if (cur.indexOf(h) < 0) { cur.push(h); sh.getRange(1, cur.length).setValue(h); }
+    if (cur.indexOf(h) >= 0) return;
+    cur.push(h);
+    if (cur.length > sh.getMaxColumns()) sh.insertColumnAfter(sh.getMaxColumns());
+    sh.getRange(1, cur.length).setValue(h);
   });
 }
 
@@ -183,7 +220,9 @@ function appendRows_(t, rows) {
   var start = t.sheet.getLastRow() + 1;
   t.sheet.getRange(start, 1, rows.length, t.head.length).setValues(rows);
   // תאריך ושעה (לא רק תאריך)
-  if (t.col['תאריך'] !== undefined) t.sheet.getRange(start, t.col['תאריך'] + 1, rows.length, 1).setNumberFormat(DATE_FMT);
+  ['תאריך', 'תאריך ושעה'].forEach(function (k) {
+    if (t.col[k] !== undefined) t.sheet.getRange(start, t.col[k] + 1, rows.length, 1).setNumberFormat(DATE_FMT);
+  });
 }
 var DATE_FMT = 'dd/MM/yyyy HH:mm';
 
@@ -203,7 +242,17 @@ function setSetting_(key, value) {
 
 function isYes_(v) { return v === true || String(v).trim() === 'כן'; }
 function normPhone_(v) { var d = String(v || '').replace(/\D/g, ''); return d.length === 9 ? '0' + d : d; }
-function money_(n) { return '₪' + Math.round(n).toLocaleString('en-US'); }
+function round2_(n) { return Math.round(n * 100) / 100; }
+// מחיר עגול בלי אגורות (כל הקטלוג). אגורות מוצגות רק כשיש (אפשרי בפריט ידני)
+function money_(n) {
+  n = round2_(n);
+  if (n % 1 === 0) return '₪' + n.toLocaleString('en-US');
+  var p = n.toFixed(2).split('.');
+  return '₪' + p[0].replace(/\B(?=(\d{3})+$)/g, ',') + '.' + p[1];
+}
+function cleanText_(v, max) { return String(v === undefined || v === null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max); }
+// טקסט חופשי לתא: הגרש בהתחלה אומר לגיליון לשמור כטקסט (מק"ט 00123 או 12-5 לא הופך למספר/תאריך, ו-"=" לא הופך לנוסחה)
+function textCell_(v) { var s = String(v === undefined || v === null ? '' : v); return s ? "'" + s : ''; }
 function esc_(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function now_() { return new Date(); }
 function fmtDate_(d) { return Utilities.formatDate(d, TZ, 'dd/MM/yyyy HH:mm'); }
@@ -281,17 +330,34 @@ function cleanCustomer_(c) {
   return out;
 }
 
+function cleanManual_(l, qty) {
+  var sku = cleanText_(l.sku, 60), desc = cleanText_(l.desc, 300);
+  if (!sku) return { error: 'פריט ידני: חסר מק"ט' };
+  if (!desc) return { error: 'פריט ידני: חסר תיאור' };
+  var price = (typeof l.price === 'number' || typeof l.price === 'string') ? round2_(Number(l.price)) : NaN;
+  if (!(price > 0 && price <= 1000000)) return { error: 'פריט ידני: המחיר לא תקין' };
+  return { type: 'manual', sku: sku, desc: desc, price: price, qty: qty };
+}
+
 // שורות מהאתר: [{type:'item', id, qty}] או [{type:'table', leg, top, qty}] - רק מזהים וכמויות
+// פריט ידני: [{type:'manual', sku, desc, price, qty}]. לכל שורה אפשר לצרף note (הערה חופשית).
 function cleanLines_(lines) {
   if (!Array.isArray(lines) || !lines.length) return { error: 'העגלה ריקה' };
-  if (lines.length > 200) return { error: 'יותר מדי שורות בהזמנה' };
+  // פריטים ידניים לא נספרים במגבלה של 200. התקרה הכוללת היא רק הגנה מבקשה זדונית
+  var catalogN = lines.filter(function (l) { return !l || l.type !== 'manual'; }).length;
+  if (catalogN > 200 || lines.length > 2000) return { error: 'יותר מדי שורות בהזמנה' };
   var out = [];
   for (var i = 0; i < lines.length; i++) {
     var l = lines[i] || {};
     var qty = Number(l.qty);
     if (!(qty >= 1 && qty <= 999 && Math.floor(qty) === qty)) return { error: 'כמות לא תקינה' };
-    if (l.type === 'table') out.push({ type: 'table', leg: String(l.leg || ''), top: String(l.top || ''), qty: qty, lid: l.lid });
-    else out.push({ type: 'item', id: String(l.id || ''), qty: qty, lid: l.lid });
+    var x;
+    if (l.type === 'manual') { x = cleanManual_(l, qty); if (x.error) return x; }
+    else if (l.type === 'table') x = { type: 'table', leg: String(l.leg || ''), top: String(l.top || ''), qty: qty };
+    else x = { type: 'item', id: String(l.id || ''), qty: qty };
+    x.lid = l.lid;
+    x.note = cleanText_(l.note, 300);
+    out.push(x);
   }
   return { lines: out };
 }
@@ -307,6 +373,9 @@ function submitOrder_(p) {
   if (c.error) return { ok: false, code: 'invalid', error: c.error };
   var cl = cleanLines_(p.lines);
   if (cl.error) return { ok: false, code: 'invalid', error: cl.error };
+  var hasManual = cl.lines.some(function (l) { return l.type === 'manual'; });
+  var staff = hasManual ? cleanText_(p.manualStaff, 60) : '';
+  if (hasManual && staff.length < 2) return { ok: false, code: 'invalid', error: 'פריט ידני: חסר שם איש הצוות' };
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) {
@@ -325,6 +394,7 @@ function submitOrder_(p) {
     var need = {};
     var add = function (id, q) { need[id] = (need[id] || 0) + q; };
     cl.lines.forEach(function (l) {
+      if (l.type === 'manual') return; // פריט ידני לא נוגע במלאי
       if (l.type === 'table') { add(l.leg, l.qty); add(l.top, l.qty); } else add(l.id, l.qty);
     });
     var shortages = [], stock = {};
@@ -339,23 +409,32 @@ function submitOrder_(p) {
     });
     if (shortages.length) return { ok: false, code: 'shortage', error: 'חלק מהפריטים כבר לא זמינים בכמות שביקשת.', shortages: shortages, stock: stock };
 
-    // 3. חישוב מחירים - רק מהגיליון
+    // 3. חישוב מחירים - רק מהגיליון (חוץ מפריט ידני)
     var out = [], total = 0;
     cl.lines.forEach(function (l) {
       var x;
-      if (l.type === 'table') { x = tableLine_(pm[l.leg], pm[l.top], l.qty); x.leg = pm[l.leg]; x.top = pm[l.top]; }
+      if (l.type === 'manual') x = manualLine_(l.sku, l.desc, l.qty, l.price);
+      else if (l.type === 'table') { x = tableLine_(pm[l.leg], pm[l.top], l.qty); x.leg = pm[l.leg]; x.top = pm[l.top]; }
       else { x = itemLine_(pm[l.id], l.qty, pm[l.id].price, pm[l.id].gift ? 'במתנה: ' + pm[l.id].gift : ''); x.p = pm[l.id]; }
       x.lid = l.lid;
+      x.note = l.note;
       out.push(x);
       total += x.subtotal;
     });
+    total = round2_(total);
     var budget = Number(s['תקציב']) || 9500;
-    var over = Math.max(0, total - budget);
+    var over = round2_(Math.max(0, total - budget));
     if (over > 0 && p.overOk !== true) {
       return { ok: false, code: 'overConfirm', error: 'ההזמנה מעל התקציב. יש לסמן אישור לתשלום ההפרש.', total: total, over: over };
     }
 
-    // 4. כתיבה
+    // 4. כתיבה (קודם מוודאים שיש לאן לכתוב פריטים ידניים והערות, לפני שנכתבת שורה כלשהי)
+    var it = readTable_(SH.ITEMS), mt = null;
+    if (it.col['הערה'] === undefined && cl.lines.some(function (l) { return l.note; })) {
+      ensureNoteColumn_(it.sheet);
+      it = readTable_(SH.ITEMS);
+    }
+    if (hasManual) { ensureManualSheet_(ss_()); mt = readTable_(SH.MANUAL); }
     var now = now_();
     var seq = ('000' + (o.rows.length + 1)).slice(-3);
     var orderId = (isTest ? 'TEST-' : 'MH-') + Utilities.formatDate(now, TZ, 'yyMMdd') + '-' + seq;
@@ -363,25 +442,30 @@ function submitOrder_(p) {
       'מספר הזמנה': orderId, 'תאריך': now, 'שם הצימר': c.zimmer, 'ישוב': c.town, 'איש קשר': c.contact,
       'טלפון': c.phone, 'מייל': c.email, 'כתובת לאספקה': c.address, 'יום הגעה לאולם': c.day,
       'סה"כ': total, 'תקציב': budget, 'חריגה': over, 'אישור חריגה': over > 0 ? 'כן' : '',
-      'סטטוס': ST.NEW, 'סטטוס מייל': MAIL.PENDING, 'הערות צוות': isTest ? 'הזמנת בדיקה' : ''
+      'סטטוס': ST.NEW, 'סטטוס מייל': MAIL.PENDING, 'הערות צוות': [isTest ? 'הזמנת בדיקה' : '', staff ? 'פריטים ידניים הוזנו ע"י ' + staff : ''].filter(String).join(' | ')
     })]);
 
-    var it = readTable_(SH.ITEMS), itemRows = [];
-    var itemRow = function (P, qty, price, detail) {
+    var itemRows = [], manualRows = [];
+    var itemRow = function (P, qty, price, detail, note) {
       return rowFor_(it, {
         'מספר הזמנה': orderId, 'תאריך': now, 'שם הצימר': c.zimmer, 'מזהה': P.id, 'קוד': P.code, 'מק"ט': P.sku,
         'שם': P.name, 'צבע': P.color, 'פירוט': detail, 'כמות': qty, 'מחיר יחידה': price, 'סה"כ שורה': price * qty,
-        'סטטוס הזמנה': ST.NEW
+        'סטטוס הזמנה': ST.NEW, 'הערה': textCell_(note)
       });
     };
     out.forEach(function (l, n) {
-      if (l.kind === 'table') {
-        // שולחן = 2 שורות (רגל + פלטה) עם אותו "פירוט", כדי שהמלאי והריכוזים יהיו לפי מק"ט
-        itemRows.push(itemRow(l.leg, l.qty, l.leg.price, l.name));
-        itemRows.push(itemRow(l.top, l.qty, l.top.price, l.name));
-      } else itemRows.push(itemRow(l.p, l.qty, l.price, l.detail));
+      if (l.kind === 'manual') {
+        manualRows.push(rowFor_(mt, { 'מספר הזמנה': orderId, 'תאריך ושעה': now, 'שם הצימר': textCell_(c.zimmer), 'מק"ט': textCell_(l.sku),
+          'תיאור': textCell_(l.name), 'מחיר ליחידה': l.price, 'כמות': l.qty, 'סה"כ שורה': l.subtotal, 'סטטוס הזמנה': ST.NEW,
+          'הערה': textCell_(l.note), 'איש צוות': textCell_(staff) }));
+      } else if (l.kind === 'table') {
+        // שולחן = 2 שורות (רגל + פלטה) עם אותו "פירוט" ואותה הערה, כדי שהמלאי והריכוזים יהיו לפי מק"ט
+        itemRows.push(itemRow(l.leg, l.qty, l.leg.price, l.name, l.note));
+        itemRows.push(itemRow(l.top, l.qty, l.top.price, l.name, l.note));
+      } else itemRows.push(itemRow(l.p, l.qty, l.price, l.detail, l.note));
     });
     appendRows_(it, itemRows);
+    if (mt) appendRows_(mt, manualRows);
 
     // 5. עדכון יתרות + יומן תנועות
     var mv = readTable_(SH.MOVES), moveRows = [], colRem = t.col['יתרה'];
@@ -426,22 +510,29 @@ function itemLine_(P, qty, price, detail) {
   return { kind: 'item', code: P.code, sku: P.sku, name: P.name, color: P.color, detail: detail || '', qty: qty, price: price,
     subtotal: price * qty, imgs: P.img ? [P.img] : [] };
 }
+// פריט ידני (שאינו בקטלוג): בלי תמונה ובלי מלאי. "קוד" = הסימון שמופיע בכל מקום שההזמנה מוצגת
+function manualLine_(sku, desc, qty, price) {
+  return { kind: 'manual', code: 'פריט ידני', sku: sku, name: desc, color: '', detail: '', qty: qty, price: price,
+    subtotal: round2_(price * qty), imgs: [] };
+}
 function publicLine_(l) {
-  return { kind: l.kind, lid: l.lid, code: l.code, sku: l.sku, name: l.name, color: l.color, detail: l.detail, qty: l.qty,
+  return { kind: l.kind, note: l.note || '', lid: l.lid, code: l.code, sku: l.sku, name: l.name, color: l.color, detail: l.detail, qty: l.qty,
     price: l.price, subtotal: l.subtotal, imgs: l.imgs, legPrice: l.legPrice, topPrice: l.topPrice,
     img: l.imgs[l.imgs.length - 1] || '' };
 }
 // שורות הפריטים של הזמנה מהגיליון -> שורות תצוגה. רגל + פלטה עוקבות עם אותו "פירוט" של שולחן = שולחן אחד.
 // המחירים נלקחים מהשורות שנשמרו בהזמנה (לא מהמחיר הנוכחי בגיליון המוצרים).
-function orderLines_(orderId, pm, it) {
+// אחרי פריטי הקטלוג מופיעים הפריטים הידניים של ההזמנה.
+function orderLines_(orderId, pm, it, mt) {
   it = it || readTable_(SH.ITEMS);
+  mt = mt || readManual_();
   var ic = it.col;
   var rows = it.rows.filter(function (x) { return String(x[ic['מספר הזמנה']]) === String(orderId); });
   var part = function (r) {
     var id = String(r[ic['מזהה']]), P = pm[id] || {};
     return { id: id, kind: P.kind || '', code: String(r[ic['קוד']]), sku: String(r[ic['מק"ט']]), name: String(r[ic['שם']]),
       color: String(r[ic['צבע']] || ''), price: Number(r[ic['מחיר יחידה']]) || 0, qty: Number(r[ic['כמות']]) || 0,
-      detail: String(r[ic['פירוט']] || ''), img: P.img || '', tone: P.tone || String(r[ic['צבע']] || ''), diameter: P.diameter };
+      note: noteOf_(r, ic), detail: String(r[ic['פירוט']] || ''), img: P.img || '', tone: P.tone || String(r[ic['צבע']] || ''), diameter: P.diameter };
   };
   var out = [];
   for (var i = 0; i < rows.length; i++) {
@@ -449,8 +540,21 @@ function orderLines_(orderId, pm, it) {
     if (a.kind === 'leg' && b && b.kind === 'top' && /^שולחן/.test(a.detail) && a.detail === b.detail && a.qty === b.qty) {
       out.push(tableLine_(a, b, a.qty)); i++;
     } else out.push(itemLine_(a, a.qty, a.price, a.detail));
+    out[out.length - 1].note = a.note;
   }
+  var mc = mt.col;
+  mt.rows.forEach(function (r) {
+    if (String(r[mc['מספר הזמנה']]) !== String(orderId)) return;
+    var l = manualLine_(String(r[mc['מק"ט']]), String(r[mc['תיאור']]), Number(r[mc['כמות']]) || 0, Number(r[mc['מחיר ליחידה']]) || 0);
+    l.note = noteOf_(r, mc);
+    out.push(l);
+  });
   return out;
+}
+function noteOf_(r, col) { return col['הערה'] === undefined ? '' : String(r[col['הערה']] === undefined ? '' : r[col['הערה']]); }
+// הלשונית "פריטים ידניים". אם עוד לא נוצרה - טבלה ריקה, כדי שהזמנות רגילות ימשיכו לעבוד
+function readManual_() {
+  return ss_().getSheetByName(SH.MANUAL) ? readTable_(SH.MANUAL) : { sheet: null, head: [], col: {}, rows: [] };
 }
 function thumbName_(img) { return String(img || '').replace(/\.[a-z0-9]+$/i, '') + '.jpg'; }
 function thumbUrl_(img) { return SITE_URL + 'pic/thumbs/' + encodeURIComponent(thumbName_(img)); }
@@ -589,7 +693,8 @@ function buildEmailHtml_(orderId, f, total, budget, over, isTest, inline) {
     }).join('');
     return '<tr><td style="' + td + 'white-space:nowrap">' + pics + '</td><td style="' + td + '"><b>' + esc_(l.name) + '</b>' +
       (l.kind === 'item' && l.color ? ' · ' + esc_(l.color) : '') +
-      '<br><span style="color:#6E6A5E;font-size:12px">' + esc_(l.code) + (l.detail ? ' · ' + esc_(l.detail) : '') + '</span>' +
+      '<br><span style="color:#6E6A5E;font-size:12px">' + esc_(l.code) + (l.kind === 'manual' ? ' · מק&quot;ט ' + esc_(l.sku) : '') + (l.detail ? ' · ' + esc_(l.detail) : '') + '</span>' +
+      (l.note ? '<br><span style="color:#8A5A12;font-size:13px"><b>הערה:</b> ' + esc_(l.note) + '</span>' : '') +
       '</td><td style="' + td + 'text-align:center">' + esc_(l.qty) + '</td><td style="' + td + '">' + money_(l.price) +
       '</td><td style="' + td + 'font-weight:bold">' + money_(l.subtotal) + '</td></tr>';
   }).join('');
@@ -725,6 +830,8 @@ function xlsxParts_(order, lines, thumbs) {
   var rowsXml = [], merges = [], anchors = [], media = [], rowN = 0;
   var cell = function (ci, v, st) {
     var ref = COLS.charAt(ci) + rowN;
+    // סכום עם אגורות: אותו סגנון, עם 2 ספרות אחרי הנקודה (13-16 מקבילים ל-6, 8, 9, 12)
+    if (typeof v === 'number' && v % 1 !== 0) st = { 6: 13, 8: 14, 9: 15, 12: 16 }[st] || st;
     if (typeof v === 'number') return '<c r="' + ref + '" s="' + st + '"><v>' + v + '</v></c>';
     return '<c r="' + ref + '" s="' + st + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc_(v) + '</t></is></c>';
   };
@@ -744,8 +851,11 @@ function xlsxParts_(order, lines, thumbs) {
   addRow([]);
   addRow(['תמונה', 'קוד', 'מק"ט', 'פריט', 'צבע', 'פירוט', 'כמות', 'מחיר יחידה', 'סה"כ'].map(function (h) { return [h, 3]; }), 22);
   lines.forEach(function (l) {
-    var n = addRow([['', 4], [l.code, 4], [l.sku, 4], [l.name, 11], [l.color || '', 4], [l.detail || '', 4],
-      [l.qty, 5], [l.price, 6], [l.subtotal, 6]], 46);
+    // הערה מתחת לשם הפריט. שורה עם הערה או תיאור ארוך - גבוהה יותר
+    var nameTxt = l.name + (l.note ? '\nהערה: ' + l.note : '');
+    var textRows = nameTxt.split('\n').reduce(function (a, x) { return a + Math.ceil(x.length / 28); }, 0);
+    var n = addRow([['', 4], [l.code, 4], [l.sku, 4], [nameTxt, 11], [l.color || '', 4], [l.detail || '', 4],
+      [l.qty, 5], [l.price, 6], [l.subtotal, 6]], Math.min(400, Math.max(46, textRows * 15 + 6)));
     l.imgs.forEach(function (im, k) {
       if (!thumbs[im]) return;
       var mi = media.indexOf(im);
@@ -754,7 +864,7 @@ function xlsxParts_(order, lines, thumbs) {
     });
   });
   addRow([]);
-  var tot = function (label, val, st) { addRow([null, null, null, null, null, null, null, [label, 7], [val, st]]); };
+  var tot = function (label, val, st) { addRow([null, null, null, null, null, null, null, [label, 7], [round2_(val), st]]); };
   tot('סה"כ הזמנה:', order.total, 8);
   tot('תקציב:', order.budget, 8);
   if (order.over > 0) tot('לתשלום ע"י הצימר:', order.over, 9); else tot('יתרת תקציב:', order.budget - order.total, 12);
@@ -779,7 +889,7 @@ function xlsxParts_(order, lines, thumbs) {
   };
   var R = 'horizontal="right" vertical="center"';
   var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="' + NS + '">' +
-    '<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;₪&quot;#,##0"/></numFmts>' +
+    '<numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;₪&quot;#,##0"/><numFmt numFmtId="165" formatCode="&quot;₪&quot;#,##0.00"/></numFmts>' +
     '<fonts count="8">' + font(0, 0, 11, 'FF2F3A26') + font(1, 0, 11, 'FF6E6A5E') + font(1, 0, 11, 'FFFFFFFF') + font(1, 0, 15, 'FF5C6B3A') +
     font(1, 0, 11, 'FFB23A2E') + font(0, 1, 11, 'FF6E6A5E') + font(1, 0, 11, 'FF2F3A26') + font(1, 0, 11, 'FF5C6B3A') + '</fonts>' +
     '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
@@ -787,10 +897,11 @@ function xlsxParts_(order, lines, thumbs) {
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
     '<border><left/><right/><top/><bottom style="thin"><color rgb="FFE6DDC8"/></bottom><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="13">' +
+    '<cellXfs count="17">' +
     xf(0, 0, 0, 0, R) + xf(0, 3, 0, 0, R) + xf(0, 1, 0, 0, R) + xf(0, 2, 2, 0, R) +
     xf(0, 0, 0, 1, R + ' wrapText="1"') + xf(0, 0, 0, 1, 'horizontal="center" vertical="center"') + xf(164, 0, 0, 1, R) +
     xf(0, 6, 0, 0, R) + xf(164, 6, 0, 0, R) + xf(164, 4, 0, 0, R) + xf(0, 5, 0, 0, R) + xf(0, 6, 0, 1, R + ' wrapText="1"') + xf(164, 7, 0, 0, R) +
+    xf(165, 0, 0, 1, R) + xf(165, 6, 0, 0, R) + xf(165, 4, 0, 0, R) + xf(165, 7, 0, 0, R) +
     '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   var rel = function (id, type, target) { return '<Relationship Id="' + id + '" Type="' + NSR + '/' + type + '" Target="' + target + '"/>'; };
@@ -869,6 +980,7 @@ function adminData_(p) {
   var it = readTable_(SH.ITEMS), ic = it.col;
   var mv = readTable_(SH.MOVES), mc = mv.col;
   var o = readTable_(SH.ORDERS), oc = o.col;
+  var mt = readManual_(), tc = mt.col;
 
   // סיכומי תנועות לכל מוצר
   var agg = {};
@@ -904,8 +1016,14 @@ function adminData_(p) {
   it.rows.forEach(function (r) {
     var id = String(r[ic['מספר הזמנה']]); if (!id) return;
     (items[id] = items[id] || []).push({ id: r[ic['מזהה']], code: r[ic['קוד']], sku: r[ic['מק"ט']], name: r[ic['שם']], color: r[ic['צבע']],
-      detail: r[ic['פירוט']], qty: Number(r[ic['כמות']]) || 0, price: Number(r[ic['מחיר יחידה']]) || 0, subtotal: Number(r[ic['סה"כ שורה']]) || 0 });
+      detail: r[ic['פירוט']], qty: Number(r[ic['כמות']]) || 0, price: Number(r[ic['מחיר יחידה']]) || 0, subtotal: Number(r[ic['סה"כ שורה']]) || 0, note: noteOf_(r, ic) });
   });
+  var manual = mt.rows.filter(function (r) { return r[tc['מספר הזמנה']]; }).map(function (r) {
+    var id = String(r[tc['מספר הזמנה']]);
+    return { orderId: id, test: id.indexOf('TEST-') === 0, date: cellVal_(r[tc['תאריך ושעה']]), zimmer: String(r[tc['שם הצימר']]),
+      sku: String(r[tc['מק"ט']]), desc: String(r[tc['תיאור']]), price: Number(r[tc['מחיר ליחידה']]) || 0, qty: Number(r[tc['כמות']]) || 0,
+      subtotal: Number(r[tc['סה"כ שורה']]) || 0, status: String(r[tc['סטטוס הזמנה']] || ''), note: noteOf_(r, tc), staff: String(r[tc['איש צוות']] || '') };
+  }).reverse();
   var pm = productMap_(t);
   var orders = o.rows.filter(function (r) { return r[oc['מספר הזמנה']]; }).map(function (r) {
     var id = String(r[oc['מספר הזמנה']]);
@@ -915,7 +1033,7 @@ function adminData_(p) {
       address: r[oc['כתובת לאספקה']], day: r[oc['יום הגעה לאולם']], total: Number(r[oc['סה"כ']]) || 0, budget: Number(r[oc['תקציב']]) || 0,
       over: Number(r[oc['חריגה']]) || 0, status: String(r[oc['סטטוס']] || ''), mail: String(r[oc['סטטוס מייל']] || ''),
       excel: String(r[oc['קובץ Excel']] || ''), notes: String(r[oc['הערות צוות']] || ''), items: items[id] || [],
-      lines: items[id] ? orderLines_(id, pm, it) : []
+      lines: orderLines_(id, pm, it, mt)
     };
   }).reverse();
   var moves = mv.rows.filter(function (r) { return r[mc['מזהה']]; }).map(function (r) {
@@ -923,7 +1041,7 @@ function adminData_(p) {
       after: r[mc['יתרה אחרי']], type: r[mc['סוג']], ref: r[mc['הפניה']], note: r[mc['הערה']] };
   }).reverse().slice(0, 1000);
   return {
-    ok: true, name: name, products: products, orders: orders, moves: moves,
+    ok: true, name: name, products: products, orders: orders, manual: manual, moves: moves,
     settings: { low: Number(s['סף מלאי נמוך']) || 3, open: isYes_(s['פתוח להזמנות']), budget: Number(s['תקציב']) || 9500 },
     mail: { remaining: MailApp.getRemainingDailyQuota(), sentToday: mailCountToday_() },
     time: fmtDate_(now_())
@@ -1021,6 +1139,10 @@ function setOrderStatus_(p) {
     }
     it.rows.forEach(function (r, i) {
       if (String(r[ic['מספר הזמנה']]) === String(p.orderId)) it.sheet.getRange(i + 2, ic['סטטוס הזמנה'] + 1).setValue(status);
+    });
+    var mt = readManual_(), tc = mt.col;
+    mt.rows.forEach(function (r, i) {
+      if (String(r[tc['מספר הזמנה']]) === String(p.orderId)) mt.sheet.getRange(i + 2, tc['סטטוס הזמנה'] + 1).setValue(status);
     });
     return { ok: true, status: status, returned: returned };
   });

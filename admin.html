@@ -89,6 +89,8 @@ tfoot td{font-weight:800;background:var(--olive-soft)}
 .p-test{background:var(--terra);color:#fff}
 .p-new{background:var(--wheat-soft);color:#7A5B1E}.p-appr{background:var(--olive-soft);color:var(--olive-dark)}
 .p-sup{background:#DDE8F3;color:#24507A}.p-can{background:#EEE;color:#777;text-decoration:line-through}
+.p-man{background:var(--wheat-soft);color:#7A5B1E;border:1px solid var(--wheat)}
+.lnote{color:#8A5A12;font-size:13px;margin-top:2px;max-width:420px;overflow-wrap:anywhere}
 .plus{color:var(--olive);font-weight:800}.minus{color:var(--danger);font-weight:800}
 .muted{color:var(--muted);font-size:13px}
 
@@ -158,16 +160,18 @@ tfoot td{font-weight:800;background:var(--olive-soft)}
 <script>
 'use strict';
 const API = 'https://script.google.com/macros/s/AKfycbynZDBWrzSYNvW6bsdgW3KMWGpIV8maveVTKufv3JilsuD_LYD7d5OxK5h4vuzVMQnMIg/exec';
-const TABS = [['stock', 'מלאי'], ['receive', 'כניסת סחורה'], ['orders', 'הזמנות'], ['totals', 'ריכוז כמויות'], ['zimmers', 'סיכום לפי צימר'], ['moves', 'יומן תנועות']];
+const TABS = [['stock', 'מלאי'], ['receive', 'כניסת סחורה'], ['orders', 'הזמנות'], ['manual', 'פריטים ידניים'], ['totals', 'ריכוז כמויות'], ['zimmers', 'סיכום לפי צימר'], ['moves', 'יומן תנועות']];
 const STATUSES = ['חדשה', 'אושרה', 'סופקה', 'בוטלה'];
 const STATUS_CLS = { 'חדשה': 'p-new', 'אושרה': 'p-appr', 'סופקה': 'p-sup', 'בוטלה': 'p-can' };
 
 const A = { token: '', name: '', data: null, tab: 'stock', loading: false,
-  f: { q: '', stock: 'all', cat: '', oq: '', ost: '', mq: '', mtype: '' }, incTest: null };
+  f: { q: '', stock: 'all', cat: '', oq: '', ost: '', nq: '', mq: '', mtype: '' }, incTest: null };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => '₪' + Math.round(Number(n) || 0).toLocaleString('he-IL');
+// אגורות מוצגות רק כשיש (אפשרי בפריט ידני)
+const money = n => { n = Math.round((Number(n) || 0) * 100) / 100; return '₪' + n.toLocaleString('he-IL', n % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : undefined); };
+const noteHTML = n => n ? `<div class="lnote"><b>הערה:</b> ${esc(n)}</div>` : '';
 const ss = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (e) {} } };
 function toast(msg, bad) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -261,7 +265,7 @@ function render() {
     const c = k === 'orders' ? failed : k === 'stock' ? out : 0;
     return `<button class="tab ${A.tab === k ? 'active' : ''}" data-tab="${k}">${l}${c ? `<span class="c">${c}</span>` : ''}</button>`;
   }).join('');
-  ({ stock: vStock, receive: vReceive, orders: vOrders, totals: vTotals, zimmers: vZimmers, moves: vMoves })[A.tab]();
+  ({ stock: vStock, receive: vReceive, orders: vOrders, manual: vManual, totals: vTotals, zimmers: vZimmers, moves: vMoves })[A.tab]();
 }
 
 function vStock() {
@@ -365,7 +369,7 @@ function orderCard(o) {
       <p class="muted" style="margin:8px 0">אספקה: ${esc(o.address)} · הגעה לאולם: ${esc(o.day)}${o.notes ? ' · הערות: ' + esc(o.notes) : ''}</p>
       <div class="tw"><table><thead><tr><th></th><th>קוד</th><th>פריט</th><th>פירוט</th><th class="num">כמות</th><th class="num">מחיר</th><th class="num">סה"כ</th></tr></thead><tbody>
       ${orderLines(o).map(l => `<tr><td><span class="duo">${(l.imgs || []).map(f => `<img src="pic/${esc(f)}" alt="" loading="lazy">`).join('')}</span></td>
-        <td><b>${esc(l.code)}</b></td><td>${l.kind === 'table' ? `<b>${esc(l.name)}</b>` : esc(l.name) + (l.color ? ' · ' + esc(l.color) : '')}</td>
+        <td>${l.kind === 'manual' ? `<span class="pill p-man">פריט ידני</span><div class="muted">${esc(l.sku)}</div>` : `<b>${esc(l.code)}</b>`}</td><td>${l.kind === 'table' ? `<b>${esc(l.name)}</b>` : esc(l.name) + (l.color ? ' · ' + esc(l.color) : '')}${noteHTML(l.note)}</td>
         <td class="muted">${esc(l.detail)}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.subtotal)}</td></tr>`).join('')}
       </tbody></table></div></details></div>`;
 }
@@ -376,6 +380,19 @@ function orderLines(o) {
   return o.items.map(i => ({ ...i, imgs: byId[i.id] && byId[i.id].img ? [byId[i.id].img] : [] }));
 }
 
+// פריטים שאינם בקטלוג - מהלשונית "פריטים ידניים". בלי מלאי. (שרת בגרסה קודמת לא מחזיר manual)
+function vManual() {
+  const q = A.f.nq.trim().toLowerCase();
+  const list = (D().manual || []).filter(m => !q || [m.sku, m.desc, m.orderId, m.zimmer, m.status, m.note, m.staff].join(' ').toLowerCase().includes(q));
+  const act = list.filter(m => m.status !== 'בוטלה' && (A.incTest || !m.test));
+  $('#view').innerHTML = `<div class="toolbar"><input class="inp" placeholder="חיפוש: מק&quot;ט, תיאור, הזמנה, צימר..." data-f="nq" value="${esc(A.f.nq)}">
+      <span class="muted">${list.length} שורות</span></div>
+    <div class="tw"><table><thead><tr><th>מק"ט</th><th>תיאור</th><th class="num">מחיר</th><th class="num">כמות</th><th class="num">סה"כ</th><th>הזמנה</th><th>צימר</th><th>איש צוות</th><th>סטטוס</th></tr></thead><tbody>
+    ${list.map(m => `<tr><td><b>${esc(m.sku)}</b></td><td>${esc(m.desc)}${noteHTML(m.note)}</td><td class="num">${money(m.price)}</td><td class="num" style="font-weight:800">${m.qty}</td><td class="num">${money(m.subtotal)}</td>
+      <td><span dir="ltr">${esc(m.orderId)}</span>${m.test ? ' <span class="pill p-test">בדיקה</span>' : ''}<div class="muted">${esc(m.date)}</div></td><td>${esc(m.zimmer)}</td><td>${esc(m.staff)}</td><td><span class="pill ${STATUS_CLS[m.status] || ''}">${esc(m.status)}</span></td></tr>`).join('') || '<tr><td colspan="9" class="empty">אין פריטים ידניים</td></tr>'}
+    </tbody>${list.length ? `<tfoot><tr><td colspan="3">סה"כ בהזמנות שלא בוטלו${A.incTest ? ' (כולל בדיקה)' : ' (בלי הזמנות בדיקה)'}</td><td class="num">${act.reduce((s, m) => s + m.qty, 0)}</td><td class="num">${money(act.reduce((s, m) => s + m.subtotal, 0))}</td><td colspan="4"></td></tr></tfoot>` : ''}</table></div>`;
+}
+
 function vTotals() {
   const agg = {};
   activeOrders().forEach(o => o.items.forEach(i => {
@@ -384,7 +401,7 @@ function vTotals() {
   }));
   const byId = Object.fromEntries(D().products.map(p => [p.id, p]));
   const list = Object.values(agg).sort((a, b) => b.qty - a.qty);
-  $('#view').innerHTML = `<p class="lead">כמה יחידות הוזמנו מכל פריט, בכל ההזמנות שלא בוטלו${A.incTest ? ' (כולל הזמנות בדיקה)' : ''}.</p>
+  $('#view').innerHTML = `<p class="lead">כמה יחידות הוזמנו מכל פריט, בכל ההזמנות שלא בוטלו${A.incTest ? ' (כולל הזמנות בדיקה)' : ''}. פריטים ידניים לא נכללים כאן - הם במסך "פריטים ידניים".</p>
     <div class="tw"><table><thead><tr><th></th><th>קוד</th><th>מק"ט</th><th>פריט</th><th class="num">כמות שהוזמנה</th><th class="num">סכום</th><th class="num">יתרה במלאי</th></tr></thead><tbody>
     ${list.map(a => { const p = byId[a.id] || {}; return `<tr><td>${p.img ? `<img src="pic/${esc(p.img)}" alt="" loading="lazy">` : ''}</td><td><b>${esc(a.code)}</b></td><td class="muted">${esc(a.sku)}</td><td>${esc(a.name)}${a.color ? ' · ' + esc(a.color) : ''}</td><td class="num" style="font-weight:800">${a.qty}</td><td class="num">${money(a.sum)}</td><td class="num">${p.unlimited ? '∞' : p.remaining ?? '-'}</td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">אין הזמנות</td></tr>'}
     </tbody>${list.length ? `<tfoot><tr><td colspan="4">סה"כ</td><td class="num">${list.reduce((s, a) => s + a.qty, 0)}</td><td class="num">${money(list.reduce((s, a) => s + a.sum, 0))}</td><td></td></tr></tfoot>` : ''}</table></div>`;
@@ -481,7 +498,7 @@ document.addEventListener('input', e => {
   const k = e.target.dataset.f; if (!k) return;
   A.f[k] = e.target.value;
   const pos = e.target.selectionStart;
-  ({ q: vStock, cat: vStock, oq: vOrders, mq: vMoves })[k]();
+  ({ q: vStock, cat: vStock, oq: vOrders, nq: vManual, mq: vMoves })[k]();
   const el = document.querySelector(`[data-f="${k}"]`); if (el && el.tagName === 'INPUT') { el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener('change', e => {
